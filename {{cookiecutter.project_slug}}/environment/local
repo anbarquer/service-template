@@ -9,6 +9,10 @@ DB_PORT=5432
 DB_USERNAME={{ cookiecutter.project_slug }}
 DB_PASSWORD={{ cookiecutter.project_slug }}
 DB_NAME={{ cookiecutter.project_slug }}
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+# One entry per tenant; `make migrate` creates and migrates each database.
+TENANTS=[{"id": 1, "codename": "default", "name": "{{ cookiecutter.project_name }}", "host": "localhost:8000", "db_name": "{{ cookiecutter.project_slug }}"}]
+{%- endif %}
 {%- if cookiecutter.use_taskiq == 'yes' %}
 REDIS_URL=redis://localhost:6379/0
 # Shared by the taskiq-admin panel and the processes reporting to it (docker compose only).
