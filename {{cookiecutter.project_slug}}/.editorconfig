@@ -1,21 +1,25 @@
-# http://editorconfig.org
-
 root = true
 
 [*]
-indent_style = space
-indent_size = 4
-trim_trailing_whitespace = true
-insert_final_newline = true
 charset = utf-8
 end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
 
-[*.bat]
-indent_style = tab
-end_of_line = crlf
+[*.py]
+indent_style = space
+indent_size = 4
+max_line_length = 120
+ij_continuation_indent_size = 4
+ij_python_align_multiline_parameters = false
+ij_python_align_multiline_parameters_in_calls = false
 
-[LICENSE]
-insert_final_newline = false
+[*.{yaml,yml,json,toml}]
+indent_style = space
+indent_size = 2
+
+[*.md]
+trim_trailing_whitespace = false
 
 [Makefile]
 indent_style = tab

@@ -1,0 +1,24 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+# Overrides for environment/production, which the image ships; env vars win over it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ name }}-config
+  namespace: prod
+data:
+  DB_HOST: "postgres.example.internal"
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+  # One entry per tenant; the API's start-up migrates each database, which must exist.
+  TENANTS: '[{"id": 1, "codename": "default", "name": "{{ cookiecutter.project_name }}", "host": "api.example.com", "db_name": "{{ cookiecutter.project_slug }}"}]'
+{%- else %}
+  DB_NAME: "{{ cookiecutter.project_slug }}"
+{%- endif %}
+{%- if cookiecutter.use_taskiq == 'yes' %}
+  REDIS_URL: "redis://redis.example.internal:6379/0"
+  # host:port of REDIS_URL, read by the worker's KEDA scaler; keep both in step.
+  REDIS_ADDRESS: "redis.example.internal:6379"
+{%- endif %}
+{%- if cookiecutter.use_sentry == 'yes' %}
+  SENTRY_DSN: ""
+  SENTRY_TRACES_SAMPLE_RATE: "0.1"
+{%- endif %}

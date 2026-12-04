@@ -1,0 +1,185 @@
+openapi: 3.1.0
+info:
+  title: {{ cookiecutter.project_slug }}
+  description: {{ cookiecutter.project_short_description }}
+  version: {{ cookiecutter.version }}
+paths:
+  /healthcheck/:
+    get:
+      tags:
+        - health
+      summary: Healthcheck
+      description: Health check endpoint to verify the service is running.
+      operationId: healthcheck_healthcheck__get
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+      # Reachable without a tenant Host, e.g. a load balancer hitting the container IP.
+      x-skip-tenant: true
+{%- endif %}
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthcheckRead"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /readiness/:
+    get:
+      tags:
+        - health
+      summary: Readiness
+      description: >-
+        Readiness check: answers 200 only when every dependency the service needs to
+        serve (its database{% if cookiecutter.use_multi_tenant == 'yes' %} for every tenant{% endif %}{% if cookiecutter.use_taskiq == 'yes' %}, the task broker{% endif %}) answers in time.
+      operationId: readiness_readiness__get
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+      # Probed by the orchestrator on the pod IP, which is no tenant's Host.
+      x-skip-tenant: true
+{%- endif %}
+      responses:
+        "200":
+          description: Successful Response
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ReadinessRead"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+components:
+  responses:
+    ValidationError:
+      description: The request failed validation.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ValidationProblemDetail"
+          example:
+            type: about:blank
+            title: Unprocessable Content
+            status: 422
+            detail: Request validation failed
+            instance: /items/
+            errors:
+              - loc: [query, size]
+                msg: Input should be a valid integer
+                type: int_parsing
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+    UnknownTenantError:
+      description: >-
+        The request's Host does not resolve to any known tenant. No database
+        was assumed by default.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+          example:
+            type: about:blank
+            title: Misdirected Request
+            status: 421
+            detail: "No tenant is configured for host 'unknown.example.com'"
+            instance: /items/
+{%- endif %}
+    InternalServerError:
+      description: Unexpected server error.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+          example:
+            type: about:blank
+            title: Internal Server Error
+            status: 500
+            detail: An unexpected error occurred
+            instance: /healthcheck/
+    ServiceUnavailable:
+      description: A dependency the service needs to serve is unavailable.
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/ProblemDetail"
+          example:
+            type: about:blank
+            title: Service Unavailable
+            status: 503
+            detail: A dependency the service needs is unavailable
+            instance: /readiness/
+  schemas:
+    HealthcheckRead:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+      required:
+        - status
+        - service
+    ReadinessRead:
+      type: object
+      properties:
+        status:
+          type: string
+        service:
+          type: string
+      required:
+        - status
+        - service
+    ProblemDetail:
+      type: object
+      description: RFC 9457 Problem Details for HTTP APIs
+      properties:
+        type:
+          type: string
+          format: uri
+          default: about:blank
+          description: URI reference identifying the problem type.
+        title:
+          type: string
+          description: Short human-readable summary of the problem type.
+        status:
+          type: integer
+          description: The HTTP status code.
+        detail:
+          type: string
+          description: Human-readable explanation of this specific occurrence.
+        instance:
+          type: string
+          format: uri-reference
+          description: URI reference identifying the specific occurrence.
+      required:
+        - type
+        - title
+        - status
+    ValidationProblemDetail:
+      allOf:
+        - $ref: "#/components/schemas/ProblemDetail"
+        - type: object
+          description: Problem details with per-field validation errors.
+          properties:
+            errors:
+              type: array
+              description: Individual validation failures.
+              items:
+                $ref: "#/components/schemas/ValidationErrorItem"
+          required:
+            - errors
+    ValidationErrorItem:
+      type: object
+      required:
+        - loc
+        - msg
+        - type
+      properties:
+        loc:
+          type: array
+          items:
+            anyOf:
+              - type: string
+              - type: integer
+        msg:
+          type: string
+        type:
+          type: string

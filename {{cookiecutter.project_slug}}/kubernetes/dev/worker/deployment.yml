@@ -1,0 +1,51 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}-worker-deployment
+  namespace: dev
+spec:
+  selector:
+    matchLabels:
+      app: {{ name }}-worker
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: {{ name }}-worker
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      # Lets running tasks finish on SIGTERM; unfinished ones are redelivered.
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: {{ name }}-worker
+          image: "{{ name }}:dev"
+          imagePullPolicy: Always
+          command: ["taskiq", "worker", "app.worker:broker", "--fs-discover"]
+          envFrom:
+            - configMapRef:
+                name: {{ name }}-config
+            - secretRef:
+                name: {{ name }}-secret
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

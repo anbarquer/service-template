@@ -1,0 +1,16 @@
+ENVIRONMENT=local
+LOG_LEVEL=DEBUG
+EXPOSE_DOCS=true
+CORS_ALLOWED_ORIGINS=["*"]
+GZIP_MINIMUM_SIZE=1024
+GZIP_COMPRESS_LEVEL=6
+DB_HOST=localhost
+DB_PORT=5432
+DB_USERNAME={{ cookiecutter.project_slug }}
+DB_PASSWORD={{ cookiecutter.project_slug }}
+DB_NAME={{ cookiecutter.project_slug }}
+{%- if cookiecutter.use_taskiq == 'yes' %}
+REDIS_URL=redis://localhost:6379/0
+# Shared by the taskiq-admin panel and the processes reporting to it (docker compose only).
+TASKIQ_ADMIN_API_TOKEN=local-taskiq-admin
+{%- endif %}

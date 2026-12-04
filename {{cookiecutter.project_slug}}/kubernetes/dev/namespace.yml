@@ -1,0 +1,5 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: dev

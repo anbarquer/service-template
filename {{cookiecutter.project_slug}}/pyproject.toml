@@ -1,48 +1,286 @@
-[tool.poetry]
-name = "{{cookiecutter.project_name}}"
-version = "{{cookiecutter.version}}"
-description = "{{cookiecutter.project_short_description}}"
-authors = ["{{cookiecutter.github_username}} <{{cookiecutter.email}}>"]
+{%- set license_ids = {
+    'MIT license': 'MIT',
+    'BSD license': 'BSD-3-Clause',
+    'ISC license': 'ISC',
+    'Apache Software License 2.0': 'Apache-2.0',
+    'GNU General Public License v3': 'GPL-3.0-only',
+} -%}
+[project]
+name = "{{ cookiecutter.project_slug.replace('_', '-') }}"
+version = "{{ cookiecutter.version }}"
+description = "{{ cookiecutter.project_short_description }}"
 readme = "README.md"
-license = "{{cookiecutter.open_source_license}}"
+authors = [{ name = "{{ cookiecutter.full_name }}", email = "{{ cookiecutter.email }}" }]
+{%- if cookiecutter.open_source_license in license_ids %}
+license = "{{ license_ids[cookiecutter.open_source_license] }}"
+{%- endif %}
+requires-python = ">=3.12,<3.14"
+# Exact pins on purpose: a bump is a deliberate, reviewed change, not something
+# `uv sync` should silently widen via `>=`/`^`.
+dependencies = [
+    "alembic==1.19.1",
+    "asyncpg==0.31.0",
+    "fastapi-pagination[sqlalchemy]==0.15.16",
+    "fastapi[standard-no-fastapi-cloud-cli]==0.141.1",
+    "httpx==0.28.1",
+    "pydantic-settings==2.15.0",
+    "python-dotenv==1.2.3",
+{%- if cookiecutter.use_sentry == 'yes' %}
+    "sentry-sdk==3.0.2",
+{%- endif %}
+    "sqlalchemy[asyncio]==2.0.52",
+    "starlette==1.6.0",
+{%- if cookiecutter.use_taskiq == 'yes' %}
+    "taskiq==0.13.0",
+    "taskiq-redis==1.2.4",
+{%- endif %}
+{%- if cookiecutter.command_line_interface|lower == 'typer' %}
+    "typer==0.29.3",
+{%- endif %}
+    "uvicorn[standard]==0.52.4",
+]
 
-[tool.poetry.dependencies]
-python = "^3.11"
-fastapi = "^0.104.1"
-pydantic = {extras = ["email"], version = "^1.10.13"}
-httpx = "^0.25.2"
-uvicorn = "^0.24.0.post1"
-{% if cookiecutter.use_celery|lower == 'yes' %}celery = {extras = ["redis"], version = "^5.3.6"}{% endif %}
-
-[tool.poetry.group.dev.dependencies]
-bump2version = "^1.0.1"
-flake8 = "^6.1.0"
-pytest = "^7.2.2"
-pytest-asyncio = "^0.23.2"
-pytest-cov = "^4.1.0"
-coverage = "^7.3.2"
-{% if cookiecutter.command_line_interface|lower == 'typer' %}typer = "^0.7.0"{% endif %}
-{% if cookiecutter.use_celery|lower == 'yes' %}flower = "^2.0.1"{% endif %}
-
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+[dependency-groups]
+dev = [
+    "bump-my-version==1.5.1",
+    "faker==40.36.0",
+    "import-linter==2.13",
+    "polyfactory==3.3.0",
+    "pytest==9.1.1",
+    "pytest-asyncio==1.4.0",
+    "pytest-cov==7.1.0",
+    "pytest-env==1.7.0",
+    "pyyaml==6.0.3",
+    "ruff==0.16.3",
+    "schemathesis==4.24.3",
+    "ty==1.1.0",
+]
 
 [tool.pytest.ini_options]
-addopts = "-p no:warnings"
+testpaths = ["app", "tests"]
+env = ["FASTAPI_ENVIRONMENT_FILE=environment/local"]
+# One loop for the session: an asyncpg connection dies if reused from another loop.
+asyncio_default_fixture_loop_scope = "session"
+asyncio_default_test_loop_scope = "session"
+markers = [
+    # Schemathesis property-based fuzzing (tests/functional/test_api_contract.py). Runs with
+    # the rest of the suite; the marker lets it run alone (`make test-contract`) or be skipped.
+    "contract: property-based OpenAPI contract tests",
+]
 
-[tool.coverage.report]
-fail_under = 70
-exclude_lines = [
-    "pragma: no cover",
-    "def __repr__",
-    "if self\\.debug",
-    "raise AssertionError",
-    "raise NotImplementedError",
-    "if 0:",
-    "if __name__ == .__main__.:"
+# Keeps the 80% gate measuring business logic per domain: app/core is wiring exercised
+# by every functional test, and the per-domain suites live inside app/modules and would
+# otherwise report ~100% and drag the total up.
+[tool.coverage.run]
+omit = ["app/core/*", "app/modules/*/tests/**"]
+
+# Domain-isolation rules, run with `make test-imports`. Module
+# expressions (`*`) expand against whatever domains exist under app/modules/ at check
+# time, so a new domain is covered without editing this file.
+[tool.importlinter]
+root_package = "app"
+include_external_packages = true
+
+[[tool.importlinter.contracts]]
+id = "domain-independence"
+name = "Domains under app.modules do not import each other"
+type = "independence"
+modules = ["app.modules.*"]
+# The only legitimate cross-domain edge is a call to another domain's service, built
+# through the owner's `dependencies.py`. Each one goes here as a
+# named, commented `ignore_imports` entry: this list is the integration map of the
+# monolith, and adding to it is a design decision, not a way to unblock the gate.
+ignore_imports = []
+
+[[tool.importlinter.contracts]]
+id = "service-is-pure-domain"
+name = "service.py holds no session, no ORM, no HTTP and no pagination helper"
+type = "forbidden"
+source_modules = ["app.modules.*.service"]
+# `sqlalchemy` and the pagination helpers are what a service needs to name to hold a
+# session or paginate by hand. `starlette` sits next to `fastapi` because
+# `starlette.exceptions.HTTPException` is otherwise an open door into the HTTP layer.
+# `app.core.config` is global state a service must receive as values instead.
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "sqlalchemy",
+    "app.core.config",
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+    "app.core.context",
+{%- endif %}
+    "app.core.database.orm",
+    "app.core.database.session",
+    "app.core.pagination",
+    "fastapi_pagination",
 ]
-omit = [
-    "*tests*",
-    "*__init__*",
+# Direct imports only: service -> repository -> sqlalchemy is the prescribed layering.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "repository-stays-off-the-http-layer"
+name = "repository.py stays free of FastAPI and the root settings object"
+type = "forbidden"
+source_modules = ["app.modules.*.repository"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "app.core.config",
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+    "app.core.context",
+{%- endif %}
 ]
+# `PageParams` declares `page`/`size` with FastAPI's `Query`, as the library's own
+# `Params` does: it is the paging declaration, not HTTP code.
+ignore_imports = ["app.core.pagination.page -> fastapi"]
+
+[[tool.importlinter.contracts]]
+id = "pagination-goes-through-core"
+name = "Only app/core/pagination/ drives pagination; a repository never names the library"
+type = "forbidden"
+source_modules = ["app.modules.*.repository"]
+forbidden_modules = ["fastapi_pagination"]
+# Reaching the library through `app.core.pagination.select.paginate_select` is the point:
+# it owns `set_page`, which silently pages into the default envelope when forgotten.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "dependencies-composes-only-its-own-domain"
+name = "dependencies.py wires its own domain and never reaches a controller or a model"
+type = "forbidden"
+source_modules = ["app.modules.*.dependencies"]
+forbidden_modules = ["app.modules.*.controller", "app.modules.*.model"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "schemas-are-transport-only"
+name = "schemas.py never reaches into the domain or the ORM"
+type = "forbidden"
+source_modules = ["app.modules.*.schemas"]
+forbidden_modules = [
+    "sqlalchemy",
+    "app.core.database.orm",
+    "app.modules.*.service",
+    "app.modules.*.repository",
+    "app.modules.*.model",
+]
+
+[[tool.importlinter.contracts]]
+id = "model-is-anemic"
+name = "model.py never imports controller/service/schemas or the HTTP layer"
+type = "forbidden"
+source_modules = ["app.modules.*.model"]
+forbidden_modules = [
+    "fastapi",
+    "starlette",
+    "app.modules.*.controller",
+    "app.modules.*.service",
+    "app.modules.*.schemas",
+]
+
+[[tool.importlinter.contracts]]
+id = "domain-exceptions-are-standalone"
+name = "exceptions.py declares classes and depends on nothing"
+type = "forbidden"
+source_modules = ["app.modules.*.exceptions"]
+forbidden_modules = ["fastapi", "starlette", "sqlalchemy", "pydantic", "app.core.*", "app.modules.*"]
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "main-wires-domains-through-generated-only"
+name = "the composition root touches domains only via generated/"
+type = "forbidden"
+source_modules = ["app.main", "app.factory"]
+forbidden_modules = [
+    "app.modules.*.controller",
+    "app.modules.*.service",
+    "app.modules.*.repository",
+    "app.modules.*.model",
+]
+# factory -> generated.router -> controller -> service is the prescribed wiring.
+allow_indirect_imports = true
+
+[[tool.importlinter.contracts]]
+id = "core-stays-a-leaf"
+name = "app.core does not depend on domains"
+type = "forbidden"
+source_modules = ["app.core.*"]
+forbidden_modules = ["app.modules.*"]
+# When a domain adds its own config slice, `app.core.config` composes it: that single
+# edge goes in `ignore_imports` here, scoped to `app.core.config`, and nothing else.
+
+[[tool.importlinter.contracts]]
+id = "domain-layering"
+name = "Each domain's layers only depend downward"
+type = "layers"
+# All optional (parens): `health` is controller + schemas only. generated/, schemas.py
+# and exceptions.py stay out of the stack: several layers legitimately import them.
+layers = [
+    "(controller)",
+    "(dependencies)",
+    "(service)",
+    "(repository)",
+    "(model)",
+]
+containers = ["app.modules.*"]
+
+[tool.bumpversion]
+current_version = "{{ cookiecutter.version }}"
+commit = false
+tag = false
+
+[[tool.bumpversion.files]]
+filename = "pyproject.toml"
+search = 'version = "{current_version}"'
+replace = 'version = "{new_version}"'
+
+# Keeps the OpenAPI contract's version in lockstep with the package version.
+[[tool.bumpversion.files]]
+filename = "openapi.yaml"
+search = "version: {current_version}"
+replace = "version: {new_version}"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+# scripts/ is dev tooling and migrations/ is Alembic output frozen in time.
+extend-exclude = ["scripts", "migrations"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W", "F", "I", "UP", "B", "C4", "SIM", "RUF", "N", "ANN", "ASYNC", "S", "PL",
+    "PERF", "TC", "PTH", "ARG", "DTZ", "T20", "ERA",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"**/generated/*" = ["ALL"]
+"**/tests/*" = ["S101", "PLR2004", "ANN001", "ANN201", "ARG001", "ARG002", "PLC0415"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app"]
+no-lines-before = ["local-folder"]
+split-on-trailing-comma = false
+
+[tool.ruff.lint.pep8-naming]
+classmethod-decorators = ["classmethod", "pydantic.field_validator"]
+
+# FastAPI's DI markers are designed to be called in argument defaults.
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends", "fastapi.Query", "fastapi.Path", "fastapi.Body", "fastapi.Header"]
+
+[tool.ruff.format]
+quote-style = "single"
+
+[tool.ty.src]
+include = ["app"]
+exclude = ["**/generated"]
+
+[tool.ty.terminal]
+error-on-warning = true

@@ -1,0 +1,23 @@
+ENVIRONMENT=production
+LOG_LEVEL=INFO
+EXPOSE_DOCS=false
+CORS_ALLOWED_ORIGINS=[]
+GZIP_MINIMUM_SIZE=1024
+GZIP_COMPRESS_LEVEL=6
+DB_HOST=localhost
+DB_PORT=5432
+DB_USERNAME={{ cookiecutter.project_slug }}
+DB_NAME={{ cookiecutter.project_slug }}
+DB_SSL=require
+{%- if cookiecutter.use_sentry == 'yes' %}
+# Set by the deployment; empty leaves error reporting to Sentry off.
+SENTRY_DSN=
+SENTRY_TRACES_SAMPLE_RATE=0.1
+{%- endif %}
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+# One entry per tenant; its database must exist before the tenant is listed.
+TENANTS=[{"id": 1, "codename": "default", "name": "{{ cookiecutter.project_name }}", "host": "api.example.com", "db_name": "{{ cookiecutter.project_slug }}"}]
+{%- endif %}
+{%- if cookiecutter.use_taskiq == 'yes' %}
+REDIS_URL=redis://localhost:6379/0
+{%- endif %}

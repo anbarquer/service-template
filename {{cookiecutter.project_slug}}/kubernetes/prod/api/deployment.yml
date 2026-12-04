@@ -1,0 +1,81 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}-api-deployment
+  namespace: prod
+spec:
+  selector:
+    matchLabels:
+      app: {{ name }}-api
+  replicas: 2
+  strategy:
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app: {{ name }}-api
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: {{ name }}-api
+          # Built with `--target production`: {% if cookiecutter.use_multi_tenant == 'yes' %}its command migrates every tenant
+          # database under an advisory lock, so replicas starting together are safe, then serves on 8000.{% else %}its command applies pending migrations under
+          # an advisory lock, so replicas starting together are safe, then serves on 8000.{% endif %}
+          image: "{{ name }}:{{ cookiecutter.version }}"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          envFrom:
+            - configMapRef:
+                name: {{ name }}-config
+            - secretRef:
+                name: {{ name }}-secret
+          # Covers the migrations that run before the server listens.
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+          # Both health routes skip the tenant gate, so probes need no tenant Host.
+{%- endif %}
+          startupProbe:
+            httpGet:
+              path: /healthcheck/
+              port: http
+            periodSeconds: 5
+            failureThreshold: 60
+          # Out of rotation while a database{% if cookiecutter.use_taskiq == 'yes' %} or Redis{% endif %} is unreachable, without a restart.
+          readinessProbe:
+            httpGet:
+              path: /readiness/
+              port: http
+            periodSeconds: 10
+            # Above the 2 s the check gives each dependency.
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthcheck/
+              port: http
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "256Mi"
+            limits:
+              memory: "512Mi"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}

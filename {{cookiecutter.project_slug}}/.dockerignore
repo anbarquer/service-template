@@ -1,20 +1,33 @@
-__pycache__
-*.pyc
-*.pyo
-*.pyd
-.Python
-env
-pip-log.txt
-pip-delete-this-directory.txt
-.tox
-.coverage
-.coverage.*
-.cache
-nosetests.xml
-coverage.xml
-*,cover
-*.log
 .git
-pyenv.cfg
-pylint
-.idea
+.gitignore
+.venv
+venv/
+env/
+
+# A bare pattern only matches at the top level here, unlike .gitignore.
+**/__pycache__/
+**/*.py[cod]
+**/*.egg-info/
+build/
+dist/
+**/.pytest_cache/
+**/.ruff_cache/
+.coverage
+htmlcov/
+.idea/
+.vscode/
+**/.DS_Store
+.claude/
+**/*.md
+docker/
+.dockerignore
+
+# Local secrets never belong in the image.
+environment/local
+environment/ci
+
+{%- if cookiecutter.use_kubernetes == 'yes' %}
+
+# Deployment manifests are not part of the image
+kubernetes/
+{%- endif %}

@@ -1,0 +1,110 @@
+# environment/local is not in the image, so it reaches the containers as env vars;
+# DB_HOST (and the Taskiq URLs) are overridden with the Compose service names.
+x-app: &app
+  build:
+    context: .
+    dockerfile: docker/app/Dockerfile
+    target: local
+  env_file: environment/local
+  environment:
+    DB_HOST: db
+{%- if cookiecutter.use_taskiq == 'yes' %}
+    REDIS_URL: redis://redis:6379/0
+    TASKIQ_ADMIN_URL: http://taskiq-admin:3000
+{%- endif %}
+{%- if cookiecutter.use_sentry == 'yes' %}
+    SENTRY_SPOTLIGHT: http://spotlight:8969/stream
+{%- endif %}
+  volumes:
+    - ./app:/code/app
+
+services:
+  db:
+    image: postgres:18.7-alpine
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      # 18+ keeps PGDATA in a versioned subdirectory of this path.
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USERNAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+{%- if cookiecutter.use_taskiq == 'yes' %}
+  redis:
+    image: redis:8.4-alpine
+    ports:
+      - "127.0.0.1:6379:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  taskiq-admin:
+    # Local monitoring panel for Taskiq tasks: http://localhost:3000/tasks
+    image: ghcr.io/taskiq-python/taskiq-admin:1.12.0
+    environment:
+      TASKIQ_ADMIN_API_TOKEN: ${TASKIQ_ADMIN_API_TOKEN}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - taskiq_admin_data:/usr/database
+{%- endif %}
+{%- if cookiecutter.use_sentry == 'yes' %}
+  spotlight:
+    # Sentry's local viewer for errors, traces and logs: http://localhost:8969
+    # v4.12.2, pinned by digest: the image publishes no version tags.
+    image: ghcr.io/getsentry/spotlight@sha256:2e8bcd1b00b51e76af355b71eda3fabca33a411cdc026aa730b9a1a5d4966845
+    ports:
+      - "127.0.0.1:8969:8969"
+{%- endif %}
+  migrate:
+    <<: *app
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+    command: ["python", "-m", "scripts.migrate_tenants"]
+{%- else %}
+    command: ["alembic", "upgrade", "head"]
+{%- endif %}
+    volumes:
+      - ./migrations:/code/migrations
+{%- if cookiecutter.use_multi_tenant == 'yes' %}
+      - ./scripts:/code/scripts
+{%- endif %}
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: "no"
+  app:
+    <<: *app
+    command: ["fastapi", "dev", "app/main.py", "--host", "0.0.0.0", "--port", "8000"]
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+{%- if cookiecutter.use_taskiq == 'yes' %}
+      redis:
+        condition: service_healthy
+  worker:
+    <<: *app
+    # Discovers every tasks.py under the project.
+    command: ["taskiq", "worker", "app.worker:broker", "--fs-discover"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+{%- endif %}
+
+volumes:
+  postgres_data:
+{%- if cookiecutter.use_taskiq == 'yes' %}
+  taskiq_admin_data:
+{%- endif %}

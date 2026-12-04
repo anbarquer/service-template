@@ -1,0 +1,42 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+# taskiq-admin, the development-only task monitor: its history is lost on restart.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ name }}-monitor-deployment
+  namespace: dev
+spec:
+  selector:
+    matchLabels:
+      app: {{ name }}-monitor
+  replicas: 1
+  template:
+    metadata:
+      labels:
+        app: {{ name }}-monitor
+    spec:
+      containers:
+        - name: {{ name }}-monitor
+          image: "ghcr.io/taskiq-python/taskiq-admin:1.12.0"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 3000
+          env:
+            - name: TASKIQ_ADMIN_API_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ name }}-secret
+                  key: TASKIQ_ADMIN_API_TOKEN
+          resources:
+            requests:
+              cpu: "50m"
+              memory: "128Mi"
+            limits:
+              memory: "256Mi"
+          volumeMounts:
+            - name: database
+              mountPath: /usr/database
+      volumes:
+        - name: database
+          emptyDir: {}

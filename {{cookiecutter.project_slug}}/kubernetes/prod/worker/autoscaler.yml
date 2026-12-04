@@ -1,0 +1,26 @@
+{%- set name = cookiecutter.project_slug|replace('_', '-') -%}
+# Needs KEDA installed in the cluster. Scales on the consumer group's lag: tasks
+# queued and not yet delivered to any worker (Redis 7+).
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: {{ name }}-worker-scaledobject
+  namespace: prod
+spec:
+  scaleTargetRef:
+    kind: Deployment
+    name: {{ name }}-worker-deployment
+  pollingInterval: 15
+  cooldownPeriod: 200
+  # One worker stays up, so the first task after a quiet spell has no cold start.
+  minReplicaCount: 1
+  maxReplicaCount: 10
+  triggers:
+    - type: redis-streams
+      metadata:
+        addressFromEnv: REDIS_ADDRESS
+        # The stream and consumer group taskiq-redis uses by default.
+        stream: taskiq
+        consumerGroup: taskiq
+        lagCount: "10"
+        activationLagCount: "1"

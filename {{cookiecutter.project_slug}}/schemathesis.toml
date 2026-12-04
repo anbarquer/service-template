@@ -1,0 +1,11 @@
+# Shared by the CLI sweep (`make test-contract-e2e`) and the in-process suite
+# (tests/functional/test_api_contract.py), so both judge the API by the same rules.
+
+# Imported by whichever runner builds this config: strategies and hooks both need.
+# Resolved as a module path from the working directory, so run the CLI from the repo root.
+hooks = "tests.contract_hooks"
+
+# FastAPI ignores undeclared query parameters by design and answers 200, so
+# generating them would make `negative_data_rejection` fail every operation.
+[generation]
+allow-extra-parameters = false
